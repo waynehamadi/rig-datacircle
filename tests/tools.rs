@@ -90,6 +90,11 @@ async fn stub(paths: Arc<Mutex<Vec<String>>>) -> String {
                 }
                 "/plans" if query.contains('-') => Answer::json(200, r#"{"total":0,"plans":[]}"#),
                 "/plans" => Answer::json(200, r#"{"total":1,"plans":[{"provider":"Bright Data","rank":2}]}"#),
+                // As the API answers plans=best: each API's best plan alone, and how many it has there.
+                "/providers/bright-data" if request.query("plans").as_deref() == Some("best") => Answer::json(
+                    200,
+                    r#"{"provider":"Bright Data","apis":[{"api":"Employee profile","planCount":1,"plans":[{"plan":"C"}]},{"api":"Employee email","rank":4,"planCount":2,"plans":[{"plan":"A","rank":4}]}]}"#,
+                ),
                 "/providers/bright-data" => Answer::json(
                     200,
                     r#"{"provider":"Bright Data","apis":[{"api":"Employee profile","plans":[{"plan":"C"}]},{"api":"Employee email","rank":4,"plans":[{"plan":"B","rank":9},{"plan":"A","rank":4}]}]}"#,
@@ -190,6 +195,12 @@ async fn calls() {
             ),
             (
                 "datacircle_provider",
+                r#"{"slug":"bright-data"}"#,
+                false,
+                r#""best":{"plan":"A"},"plans":2,"rank":4"#,
+            ),
+            (
+                "datacircle_provider",
                 r#"{"slug":"bright-data","limit":1}"#,
                 false,
                 r#"{"about":"Bright Data has plans on 2 APIs on Datacircle and a rank on 1 of them (1 is the best). Its best rank: 4, on Employee email.","apis":["#,
@@ -265,6 +276,7 @@ async fn calls() {
         let paths = paths.lock().unwrap().clone();
         assert_eq!(paths[2], "/apis/email-finder/best?limit=2", "{how}");
         assert_eq!(paths[10], "/plans?query=bright+data&sort=price", "{how}");
+        assert_eq!(paths[11], "/providers/bright-data?plans=best", "{how}");
 
         // The kinds a host's policies read.
         let kind = |got: Got| match got {
@@ -329,6 +341,63 @@ async fn calls() {
                 }
             ),
             "{how}: {other:?}"
+        );
+    }
+}
+
+/// Every call asks for a packed answer and reads it unpacked: some of the API's answers pass 10 MB whole.
+#[tokio::test]
+async fn gzip() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&asked);
+    let base = serve(move |request: Request| {
+        let seen = Arc::clone(&seen);
+        async move {
+            seen.lock().unwrap().push((request.path().to_owned(), request.gzip()));
+            // 2,000 APIs: about 200 kB whole, a few kB packed.
+            let many: Vec<String> = (0..2000)
+                .map(|n| format!(r#"{{"api":"API {n}","slug":"api-{n}","plans":3,"sheetPage":"https://datacircle.dev/{n}"}}"#))
+                .collect();
+            match request.path() {
+                "/apis" => Answer::json(200, format!("[{}]", many.join(","))),
+                "/apis/email-finder/best" => Answer::json(200, r#"{"api":"Employee email","plans":[{"provider":"A","rank":1}]}"#),
+                "/plans" => Answer::json(200, r#"{"total":1,"plans":[{"provider":"Bright Data","rank":2}]}"#),
+                _ => Answer::json(
+                    200,
+                    r#"{"provider":"Bright Data","apis":[{"api":"Employee email","rank":4,"planCount":2,"plans":[{"plan":"A","rank":4}]}]}"#,
+                ),
+            }
+        }
+    })
+    .await;
+    let datacircle = Datacircle::builder().base_url(&base).build();
+    for (how, handle) in servers(&datacircle) {
+        asked.lock().unwrap().clear();
+        for (name, args, has) in [
+            ("datacircle_list_apis", "{}", r#""total":2000"#),
+            (
+                "datacircle_best_plans",
+                r#"{"slug":"email-finder"}"#,
+                r#""provider":"A""#,
+            ),
+            (
+                "datacircle_search_plans",
+                r#"{"query":"bright"}"#,
+                r#""provider":"Bright Data""#,
+            ),
+            ("datacircle_provider", r#"{"slug":"bright-data"}"#, r#""plans":2"#),
+        ] {
+            let got = call(&handle, name, args).await;
+            assert!(
+                matches!(&got, Got::Output(text) if text.contains(has)),
+                "{how} {name}: {got:?}"
+            );
+        }
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(asked.len(), 4, "{how}: {asked:?}");
+        assert!(
+            asked.iter().all(|(_, gzip)| *gzip),
+            "{how}: a call asked no gzip: {asked:?}"
         );
     }
 }

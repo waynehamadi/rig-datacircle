@@ -5470,8 +5470,9 @@ dependencies = [
 
 [[package]]
 name = "rig-datacircle"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "flate2",
  "futures",
  "reqwest 0.13.5",
  "rig",

@@ -9,12 +9,12 @@ This Rust crate gives [Rig](https://github.com/0xPlaygrounds/rig) agents four to
 | `datacircle_list_apis` | Every GTM API on Datacircle, with the API's slug, number of plans, number of providers and best plan | `GET /apis` |
 | `datacircle_best_plans` | One API's plans, sorted by score out of 100, best first. Each plan comes with a rank and a price per 1,000 calls | `GET /apis/{slug}/best` |
 | `datacircle_search_plans` | Plans that match a provider or plan name, on all APIs or on one API. Sort by score, provider or price | `GET /plans` |
-| `datacircle_provider` | The APIs a provider sells, and the provider's rank on each API | `GET /providers/{slug}` |
+| `datacircle_provider` | The APIs a provider sells, the provider's rank on each API and its best plan there | `GET /providers/{slug}?plans=best` |
 
 ## Install
 
 ```sh
-cargo add rig-datacircle --git https://github.com/waynehamadi/rig-datacircle --tag v0.1.0
+cargo add rig-datacircle --git https://github.com/waynehamadi/rig-datacircle --tag v0.1.1
 ```
 
 It works with Rig 0.47 (the `rig` crate or `rig-core`) and Rust 1.97.1 or later.

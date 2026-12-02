@@ -168,7 +168,7 @@ datacircle_tool!(
 );
 datacircle_tool!(
     /// `datacircle_provider`: the APIs one provider sells and its rank on each, its best rank first
-    /// (`GET /providers/{slug}`).
+    /// (`GET /providers/{slug}?plans=best`).
     ProviderTool,
     PROVIDER,
     PROVIDER_ABOUT,
